@@ -19,6 +19,7 @@ public class MainActivity extends Activity {
         return true;
       }
     });
+    web.setWebChromeClient(new WebChromeClient());
     setContentView(web);
     web.loadUrl("file:///android_asset/index.html");
   }
