@@ -78,8 +78,8 @@ input[type=range]{width:auto;flex:1;min-width:110px;padding:0;border:none;accent
 </details>
 
 <details><summary>Backup &amp; storage</summary>
-<p class="hint">Export saves added reactions, Wikipedia index and display settings in one JSON file (never your API key).</p>
-<div class="row"><button id="exp">Export all</button><label class="filebtn">Import backup<input id="imp" type="file" accept=".json,application/json" hidden></label><button id="clrs">Delete all saved</button><span id="em" role="status"></span></div>
+<p class="hint">Export saves added reactions, Wikipedia index and display settings in one JSON file (never your API key). Turn <b>Override existing</b> on to replace matching saved reactions, Wikipedia index and settings.</p>
+<div class="row"><button id="exp">Export all</button><label class="filebtn">Import backup<input id="imp" type="file" accept=".json,application/json" hidden></label><button id="ovr" aria-pressed="false">Override existing</button><button id="clrs">Delete all saved</button><span id="em" role="status"></span></div>
 </details>
 
 <details><summary>Connect Gemini</summary>
@@ -237,9 +237,11 @@ const gaps={bottom:320-Math.max(...ys)-24,top:Math.min(...ys),left:Math.min(...x
 const side=Object.entries(gaps).sort((a,b)=>b[1]-a[1])[0][0];
 const el=$('fst');el.className='on '+side}}
 $('v').innerHTML=o;requestAnimationFrame(draw)}
+let armDel=-1,armT=0;
 function delSaved(k){
 if(k<BUILTIN)return;
-const name=R[k][0];if(!confirm(`Delete “${name}”?`))return;
+if(armDel!==k){armDel=k;clearTimeout(armT);armT=setTimeout(()=>{armDel=-1;list()},3500);list();return}
+armDel=-1;clearTimeout(armT);
 const si=k-BUILTIN;R.splice(k,1);
 try{const a=JSON.parse(localStorage.getItem('oregano.lib'))||[];a.splice(si,1);localStorage.setItem('oregano.lib',JSON.stringify(a))}catch(e){}
 if(window.syncSaved)window.syncSaved();
@@ -249,7 +251,7 @@ function list(){const q=$('q').value.toLowerCase();$('list').innerHTML='';let n=
 R.forEach((x,k)=>{if(!(x[0]+x[1]).toLowerCase().replace(/₂/g,'2').includes(q))return;n++;
 const row=document.createElement('div');row.className='lrow';
 const b=document.createElement('button');b.innerHTML=`${x[0]}<small>${x[1]}</small>`;b.setAttribute('aria-pressed',x===r);b.onclick=()=>load(k);row.append(b);
-if(k>=BUILTIN){const del=document.createElement('button');del.className='del';del.textContent='×';del.title='Delete '+x[0];del.setAttribute('aria-label','Delete '+x[0]);del.onclick=()=>delSaved(k);row.append(del)}
+if(k>=BUILTIN){const del=document.createElement('button');del.className='del';del.textContent=armDel===k?'Delete?':'×';if(armDel===k)del.setAttribute('aria-pressed','true');del.title='Delete '+x[0];del.setAttribute('aria-label',armDel===k?'Confirm delete '+x[0]:'Delete '+x[0]);del.onclick=()=>delSaved(k);row.append(del)}
 $('list').append(row)});
 if(!n)$('list').textContent='Not in the library yet. Try “bromide”, “butene” or “HBr”.'}
 $('q').oninput=list;
@@ -365,13 +367,15 @@ list();
 const show=()=>{const q=$('q').value.trim();$('gen').hidden=!q||!sample;$('goo').hidden=!q;$('goo').href='https://www.google.com/search?q='+encodeURIComponent(q+' reaction mechanism')};
 $('q').addEventListener('input',show);
 window.claude?.use?.('sample').then(async s=>{sample=s;if(s)web=(await s.limits()).webSearch;show()});
+const makePrompt=(q,multi=false)=>`Make ${multi?'animated organic mechanisms (reply with a JSON array [...], one object per reaction)':'an animated organic mechanism'} for: ${q}
+${web?'Search the web to check the mechanism and products.':''}
+Reply with JSON only${multi?' (an array of objects with this exact shape)':' (one object)'}: {"name","info":"IUPAC names, conditions, mechanism type","labels":{atomId:"C|H|Br|CH₃|..."},"frames":[{"say":"one or two sentences","p":{atomId:[x,y,z]},"b":"id-id:order id-id:order","q":{atomId:"δ+|δ−|+|−"},"ar":[["atomId or id-id","atomId or id-id"]],"push":[0,0]}],"sources":["https url"]}
+Rules: 3-6 frames for single-step/short mechanisms, or up to 20 frames for multi-step syntheses (add "bondline":true when 6+ frames or cyclic/skeletal). Keep it uncluttered: at most 14 labelled atoms for short reactions or up to 24 atoms in bond-line mode (carbons and spectator C-H hydrogens are drawn as bare 3D vertices automatically), group every spectator substituent into one label (CH₃, C₂H₅, Ph, OH), omit spectator ions, never arrange atoms in a ring unless the molecule is cyclic. atomIds are letters or digits. Frame 1 positions EVERY atom; later frames list only atoms that move, and reacting atoms must move clearly. Use real 3D z values: sp3 tetrahedral, sp2 trigonal planar, sp linear; five-coordinate centres are trigonal bipyramidal with incoming and leaving groups axial. b lists all bonds in that frame (orders .5, 1, 1.5, 2, 3); forming and breaking bonds are .5 in transition states. q must show every formal charge (+ or −) and every partial charge (δ+ or δ−), including polar bonds in reactants and both partial charges in transition states. ar are the electron-pair arrows leading to the next frame. x from -3.4 to 3.4, y (up) from -2.7 to 2.7, z toward viewer; bond length about 1.4; get stereochemistry right. ATOM CONSERVATION (strict): Every atomId in "labels" must appear in frames[0].p AND stay accounted for in every frame (bonded, or clearly moving away/approaching as a leaving group or reagent). Never silently drop atoms, leave stray unbonded spectator atoms behind, or reference any atomId in b/q/ar/p that is not in "labels". Before replying, double-check: (1) count(labels) == count(frames[0].p), (2) every bond endpoint exists in "labels", (3) every formal and partial charge balances. For ionic or radical cases say so in "say". If this is not a real reaction, reply {"error":"reason"}.`;
+window.oreganoPrompt=makePrompt;
 $('gen').onclick=async()=>{
 const q=$('q').value.trim();$('gen').disabled=true;$('stat').textContent='Building the mechanism. This can take a minute.';
 const ask=async search=>{
-const{text,truncated}=await sample(`Make an animated organic mechanism for: ${q}
-${web?'Search the web to check the mechanism and products.':''}
-Reply with JSON only: {"name","info":"IUPAC names, conditions, mechanism type","labels":{atomId:"C|H|Br|CH₃|..."},"frames":[{"say":"one or two sentences","p":{atomId:[x,y,z]},"b":"id-id:order id-id:order","q":{atomId:"δ+|δ−|+|−"},"ar":[["atomId or id-id","atomId or id-id"]],"push":[0,0]}],"sources":["https url"]}
-Rules: 3-6 frames for single-step/short mechanisms, or up to 20 frames for multi-step syntheses (add "bondline":true when 6+ frames or cyclic/skeletal). Keep it uncluttered: at most 14 labelled atoms for short reactions or up to 24 atoms in bond-line mode (carbons and spectator C-H hydrogens are drawn as bare 3D vertices automatically), group every spectator substituent into one label (CH₃, C₂H₅, Ph, OH), omit spectator ions, never arrange atoms in a ring unless the molecule is cyclic. atomIds are letters or digits. Frame 1 positions EVERY atom; later frames list only atoms that move, and reacting atoms must move clearly. Use real 3D z values: sp3 tetrahedral, sp2 trigonal planar, sp linear; five-coordinate centres are trigonal bipyramidal with incoming and leaving groups axial. b lists all bonds in that frame (orders .5, 1, 1.5, 2, 3); forming and breaking bonds are .5 in transition states. q must show every formal charge (+ or −) and every partial charge (δ+ or δ−), including polar bonds in reactants and both partial charges in transition states. ar are the electron-pair arrows leading to the next frame. x from -3.4 to 3.4, y (up) from -2.7 to 2.7, z toward viewer; bond length about 1.4; get stereochemistry right. ATOM CONSERVATION (strict): Every atomId in "labels" must appear in frames[0].p AND stay accounted for in every frame (bonded, or clearly moving away/approaching as a leaving group or reagent). Never silently drop atoms, leave stray unbonded spectator atoms behind, or reference any atomId in b/q/ar/p that is not in "labels". Before replying, double-check: (1) count(labels) == count(frames[0].p), (2) every bond endpoint exists in "labels", (3) every formal and partial charge balances. For ionic or radical cases say so in "say". If this is not a real reaction, reply {"error":"reason"}.`,{modelTier:'complex',cache:false,...(search&&{webSearch:true})});
+const{text,truncated}=await sample(makePrompt(q,false),{modelTier:'complex',cache:false,...(search&&{webSearch:true})});
 if(truncated)throw{code:'reply_cut_off'};
 const d=JSON.parse(text.slice(text.indexOf('{'),text.lastIndexOf('}')+1));
 return{d,made:d.error?null:parse(d)}};
@@ -396,14 +400,22 @@ for(const k of Object.keys(views))$(k).onclick=()=>setTab(k);
 const LIB='oregano.lib',WIKI='oregano.wiki',PREFS='oregano.prefs';
 const readLib=()=>{try{return JSON.parse(localStorage.getItem(LIB))||[]}catch(e){return[]}};
 const writeLib=a=>{try{localStorage.setItem(LIB,JSON.stringify(a))}catch(e){}};
+let ovr=false;
+$('ovr').onclick=()=>{ovr=!ovr;$('ovr').setAttribute('aria-pressed',ovr);$('em').textContent=ovr?'Override on: matching entries will be replaced.':'Override off: duplicates will be skipped.'};
 const norm=d=>(String(d?.name||'').trim().toLowerCase()+'|'+(d?.frames?.length||0));
-const importItems=items=>{
-const saved=readLib(),seen=new Set(saved.map(norm));
-let ok=0,dup=0,bad=0;
-for(const d of items){const key=norm(d);if(seen.has(key)){dup++;continue}
-try{const made=window.oreganoParse(d);R.push(made);saved.push(d);seen.add(key);ok++}catch(e){bad++}}
-if(ok){writeLib(saved);window.syncSaved?.();list()}
-return{ok,dup,bad}};
+const normName=d=>String(d?.name||'').trim().toLowerCase();
+const importItems=(items,replace=ovr)=>{
+const saved=readLib(),seen=new Set(saved.map(norm)),byName=new Map();
+saved.forEach((x,i)=>byName.set(normName(x),i));
+let ok=0,rep=0,dup=0,bad=0;
+for(const d of items){
+const nm=normName(d),key=norm(d);
+if(replace&&nm&&byName.has(nm)){
+try{const made=window.oreganoParse(d),idx=byName.get(nm);R[BUILTIN+idx]=made;saved[idx]=d;seen.add(key);rep++}catch(e){bad++}continue}
+if(seen.has(key)){dup++;continue}
+try{const made=window.oreganoParse(d);byName.set(nm,saved.length);R.push(made);saved.push(d);seen.add(key);ok++}catch(e){bad++}}
+if(ok||rep){writeLib(saved);window.syncSaved?.();list()}
+return{ok,rep,dup,bad}};
 
 $('bjson').onclick=()=>{
 const raw=$('io').value.trim();if(!raw){$('am').textContent='Paste JSON first.';return}
@@ -411,9 +423,9 @@ let items=[];
 try{const j=JSON.parse(raw);items=Array.isArray(j)?j:Array.isArray(j.saved)?j.saved:Array.isArray(j.reactions)?j.reactions:[j]}
 catch(e){items=raw.split(/\n+/).map(l=>l.trim()).filter(Boolean).map(l=>{try{return JSON.parse(l.slice(l.indexOf('{'),l.lastIndexOf('}')+1))}catch(err){return null}}).filter(Boolean)}
 if(!items.length){$('am').textContent='Could not read any JSON reactions.';return}
-const{ok,dup,bad}=importItems(items);
-$('am').textContent=`Added ${ok}. ${dup?dup+' duplicate(s) skipped. ':''}${bad?bad+' unreadable.':''}`.trim();
-if(ok){$('io').value='';if(ok===1&&items.length===1){setTab('ta');load(R.length-1)}}};
+const{ok,rep,dup,bad}=importItems(items);
+$('am').textContent=`Added ${ok}. ${rep?rep+' replaced. ':''}${dup?dup+' duplicate(s) skipped. ':''}${bad?bad+' unreadable.':''}`.trim();
+if(ok||rep){$('io').value='';if(ok===1&&items.length===1){setTab('ta');load(R.length-1)}}};
 
 $('bgen').onclick=async()=>{
 const lines=$('io').value.split(/\n/).map(l=>l.trim()).filter(Boolean);
@@ -427,12 +439,17 @@ if(R.length>before)ok++;else{fail++;if(/limit/i.test($('stat').textContent)){$('
 $('q').value='';list();$('bgen').disabled=false;
 if(!/Stopped/.test($('am').textContent))$('am').textContent=`Done. Added ${ok}, failed ${fail}.`};
 
+const copyText=async t=>{
+try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(t);return true}}catch(e){}
+try{const ta=document.createElement('textarea');ta.value=t;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;opacity:0;top:0';
+document.body.append(ta);ta.select();const ok=document.execCommand('copy');ta.remove();return ok}catch(e){return false}};
 $('cp').onclick=async()=>{
-const q=($('q').value||$('io').value.split(/\n/)[0]||'').trim();
+const lines=$('io').value.split(/\n/).map(l=>l.trim()).filter(Boolean);
+const q=lines.length?lines.join('; '):$('q').value.trim();
 if(!q){$('am').textContent='Type a reaction name in the box or search bar first.';return}
-$('q').value=q;window.mode='copy';$('gen').disabled=false;await $('gen').onclick();window.mode='';$('stat').textContent='';
-try{await navigator.clipboard.writeText(window.lastPrompt);$('am').textContent='Prompt copied.'}
-catch(e){$('io').value=window.lastPrompt;$('io').select();$('am').textContent='Select and copy the prompt.'}};
+const p=window.oreganoPrompt(q,lines.length>1);
+if(await copyText(p))$('am').textContent=lines.length>1?`Prompt copied for ${lines.length} reactions.`:'Prompt copied.';
+else{$('io').value=p;$('io').select();$('am').textContent='Select and copy the prompt.'}};
 
 $('exp').onclick=()=>{
 const payload={app:'oregano',version:1,exportedAt:new Date().toISOString(),saved:readLib(),
@@ -447,16 +464,19 @@ $('imp').onchange=async e=>{
 const f=e.target.files?.[0];if(!f)return;
 try{const data=JSON.parse(await f.text());
 const items=Array.isArray(data)?data:Array.isArray(data.saved)?data.saved:Array.isArray(data.reactions)?data.reactions:[];
-const{ok,dup,bad}=importItems(items);
-if(Array.isArray(data.wiki)&&data.wiki.length&&!localStorage.getItem(WIKI))try{localStorage.setItem(WIKI,JSON.stringify(data.wiki))}catch(err){}
-if(data.prefs&&typeof data.prefs=='object'){try{localStorage.setItem(PREFS,JSON.stringify(data.prefs));Object.assign(prefs,data.prefs);syncPrefs()}catch(err){}}
-$('em').textContent=`Imported ${ok} reaction(s). ${dup?dup+' duplicate(s) skipped. ':''}${bad?bad+' unreadable.':''}`.trim()
+const{ok,rep,dup,bad}=importItems(items,ovr);
+if(Array.isArray(data.wiki)&&data.wiki.length&&(ovr||!localStorage.getItem(WIKI)))try{localStorage.setItem(WIKI,JSON.stringify(data.wiki));if(ovr)renderWiki?.()}catch(err){}
+if(data.prefs&&typeof data.prefs=='object'&&(ovr||!localStorage.getItem(PREFS))){try{localStorage.setItem(PREFS,JSON.stringify(data.prefs));Object.assign(prefs,data.prefs);syncPrefs()}catch(err){}}
+$('em').textContent=`Imported ${ok} new. ${rep?rep+' replaced. ':''}${dup?dup+' duplicate(s) skipped. ':''}${bad?bad+' unreadable.':''}`.trim()
 }catch(err){$('em').textContent='Could not read that backup file.'}
 e.target.value=''};
 
+let clrArm=false,clrT=0;
 $('clrs').onclick=()=>{
 const n=R.length-BUILTIN;if(!n){$('em').textContent='No saved reactions to delete.';return}
-if(!confirm(`Delete all ${n} saved reaction(s)? Built-in reactions stay.`))return;
+if(!clrArm){clrArm=true;$('clrs').textContent='Confirm delete all ('+n+')';$('clrs').setAttribute('aria-pressed','true');
+clearTimeout(clrT);clrT=setTimeout(()=>{clrArm=false;$('clrs').textContent='Delete all saved';$('clrs').removeAttribute('aria-pressed')},4000);return}
+clrArm=false;clearTimeout(clrT);$('clrs').textContent='Delete all saved';$('clrs').removeAttribute('aria-pressed');
 R.splice(BUILTIN);writeLib([]);window.syncSaved?.();load(0);$('em').textContent=`Deleted ${n} saved reaction(s).`};
 
 // Gemini key
