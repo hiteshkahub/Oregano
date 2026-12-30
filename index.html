@@ -1,0 +1,485 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Oregano</title>
+<meta name="claude:search" content="Oregano is an animated organic chemistry mechanism viewer in black and white. Pick a reaction, step through curly arrows and intermediates, and drag to rotate the molecule to see stereochemistry.">
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#fff;--fg:#000;--mid:#666;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#000;--fg:#fff;--mid:#999;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#000;--fg:#fff;--mid:#999;color-scheme:dark}
+body{margin:0 auto;max-width:720px;padding:14px 16px;background:var(--bg);color:var(--fg);font:17px/1.45 'Eskell Display','STIX Two Text',Georgia,serif}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+h1{font-size:1.9rem;margin:0;font-weight:400;font-style:italic}
+input,button,textarea{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--fg);padding:7px 11px}
+input[type=text],input[type=password],textarea{width:100%;box-sizing:border-box}
+#q{width:100%;box-sizing:border-box}
+button{cursor:pointer}button:disabled{opacity:.35;cursor:default}button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
+#list{display:grid;gap:5px;margin:8px 0;max-height:24vh;overflow-y:auto}
+.lrow{display:flex;gap:4px}.lrow>button:first-child{flex:1;text-align:left}.lrow>.del{flex:0 0 auto;padding:7px 11px;line-height:1}
+small{display:block;opacity:.7}
+svg{width:100%;touch-action:none;cursor:grab;border-block:1px solid var(--fg);margin:6px 0}
+#say{min-height:3.6em;margin:4px 0 8px}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.tabs button{padding:5px 10px;font-size:.95rem}
+details{border:1px solid var(--fg);padding:8px 12px;margin:10px 0}
+summary{cursor:pointer}
+section{margin-top:8px}
+input[type=range]{width:auto;flex:1;min-width:110px;padding:0;border:none;accent-color:var(--fg);vertical-align:middle}
+.srow{display:flex;gap:10px;align-items:center;margin:6px 0;font-size:.95rem}.srow label{min-width:128px}.srow span{min-width:2.6em;text-align:right;font-variant-numeric:tabular-nums}
+#stage{position:relative}
+#fsbar,#fsx,#fst{display:none}
+#stage.fs{position:fixed;inset:0;z-index:999;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+#stage.fs svg{width:100%;height:100%;margin:0;border:none}
+#stage.fs #fsbar{display:flex;gap:10px;position:fixed;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom,0px));background:color-mix(in srgb,var(--bg) 82%,transparent);padding:4px 6px}
+#stage.fs #fsbar button{min-width:44px;padding:8px 12px;line-height:1}
+#stage.fs #fsx{display:block;position:fixed;top:max(10px,env(safe-area-inset-top,0px));right:max(10px,env(safe-area-inset-right,0px));padding:6px 11px;line-height:1}
+#stage.fs #fst{display:none;position:fixed;max-width:min(340px,42vw);padding:8px 11px;border:1px solid var(--fg);background:color-mix(in srgb,var(--bg) 90%,transparent);font-size:.95rem;line-height:1.35;pointer-events:none}
+#stage.fs #fst.on{display:block}
+#stage.fs #fst.bottom{left:50%;transform:translateX(-50%);bottom:max(62px,calc(env(safe-area-inset-bottom,0px) + 52px));max-width:min(540px,84vw)}
+#stage.fs #fst.top{left:50%;transform:translateX(-50%);top:max(12px,env(safe-area-inset-top,0px));max-width:min(540px,74vw)}
+#stage.fs #fst.left{left:max(12px,env(safe-area-inset-left,0px));top:50%;transform:translateY(-50%);max-width:min(260px,28vw)}
+#stage.fs #fst.right{right:max(12px,env(safe-area-inset-right,0px));top:50%;transform:translateY(-50%);max-width:min(260px,28vw)}
+.hint{font-size:.88rem;opacity:.7;margin:6px 0}
+.filebtn{border:1px solid var(--fg);padding:7px 11px;cursor:pointer;display:inline-block}
+</style>
+
+<header>
+<h1>Oregano</h1>
+<nav id="tabs" class="row tabs" aria-label="Views">
+<button id="ta" aria-pressed="true">Animate</button>
+<button id="tl" aria-pressed="false">Library</button>
+</nav>
+</header>
+
+<section id="aniv">
+<input id="q" placeholder="Search by name or reagent" aria-label="Search reactions">
+<div class="row" style="margin-top:6px"><button id="gen" hidden>Generate this reaction</button><a id="goo" target="_blank" rel="noopener" style="color:inherit;font-size:.95rem" hidden>Check on Google</a></div>
+<p id="stat" role="status" style="margin:4px 0"></p>
+<div id="list"></div>
+<div id="stage"><svg id="v" viewBox="0 0 400 320" role="img" aria-label="Animated mechanism"></svg><div id="fst" aria-live="polite"></div><button id="fsx" aria-label="Exit fullscreen">×</button><div id="fsbar"><button id="fsp" aria-label="Previous step">‹</button><button id="fsl" aria-label="Play or pause">▶</button><button id="fsn" aria-label="Next step">›</button><button id="fstg" aria-pressed="false" aria-label="Toggle step text">Text</button></div></div>
+<div id="say" aria-live="polite"></div>
+<div class="row"><button id="prev">Back</button><button id="play">Play</button><button id="next">Next step</button><button id="bl" aria-pressed="false">Bond-line</button><button id="dir" aria-pressed="false">Director’s view</button><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button><button id="fs">Fullscreen</button><button id="reset">Reset view</button><span id="n" style="font-size:.92rem;opacity:.75"></span></div>
+<div id="src" style="margin-top:4px;font-size:.9rem"></div>
+<p class="hint">Drag to rotate · Pinch or scroll to zoom · Wedges come toward you, hashes go away.</p>
+<details id="disp"><summary>Display</summary>
+<div class="row" style="margin:8px 0"><button id="dw" aria-pressed="true">Dash/wedge</button><button id="d3" aria-pressed="true">3D</button><button id="da" aria-pressed="true">Arrows</button></div>
+<div class="srow"><label for="sar">Arrow size</label><input id="sar" type="range" min="0.5" max="2" step="0.05" value="1"><span id="sarv">1.00×</span></div>
+<div class="srow"><label for="sch">Charge size</label><input id="sch" type="range" min="0.5" max="2" step="0.05" value="1"><span id="schv">1.00×</span></div>
+<div class="srow"><label for="spc">Partial charge size</label><input id="spc" type="range" min="0.5" max="2" step="0.05" value="1"><span id="spcv">1.00×</span></div>
+</details>
+</section>
+
+<section id="libv" hidden>
+<details open><summary>Add reactions</summary>
+<p class="hint">Paste a single reaction JSON, a JSON array, one JSON object per line, or reaction names one per line to generate them with your Gemini key.</p>
+<textarea id="io" rows="5" aria-label="Reaction JSON or names" placeholder='{"name":...} or [{"name":...}] or one reaction name per line'></textarea>
+<div class="row" style="margin-top:8px"><button id="bjson">Add JSON</button><button id="bgen">Generate</button><button id="cp">Copy prompt</button><span id="am" role="status"></span></div>
+</details>
+
+<details><summary>Backup &amp; storage</summary>
+<p class="hint">Export saves added reactions, Wikipedia index and display settings in one JSON file (never your API key).</p>
+<div class="row"><button id="exp">Export all</button><label class="filebtn">Import backup<input id="imp" type="file" accept=".json,application/json" hidden></label><button id="clrs">Delete all saved</button><span id="em" role="status"></span></div>
+</details>
+
+<details><summary>Connect Gemini</summary>
+<p class="hint"><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:inherit">Create a key in Google AI Studio</a> and paste it here. Stored only in this browser.</p>
+<input id="key" type="password" autocomplete="off" aria-label="Your Gemini API key" placeholder="Your Gemini API key">
+<div class="row" style="margin-top:8px"><button id="ks">Save</button><button id="kf">Disconnect</button><span id="km" role="status"></span></div>
+</details>
+
+<details><summary>Wikipedia index <small id="wn" role="status" style="display:inline;margin-left:6px">Loading…</small></summary>
+<input id="wq" placeholder="Filter Wikipedia reactions" aria-label="Filter Wikipedia reactions" style="margin:6px 0">
+<div id="wiki" style="display:flex;flex-wrap:wrap;gap:6px;max-height:36vh;overflow-y:auto"></div>
+</details>
+</section>
+
+
+<script>
+const F=(say,p,b,q={},ar=[],push=[0,0])=>({say,p,b,q,ar,push});
+// SN2
+const sn=[
+F('(S)-2-Bromobutane. Hydroxide approaches from the side opposite bromine. The C–Br bond is already polar.',{C:[0,0,0],X:[1.4,0,0],Et:[-.45,1.1,0],Me:[-.45,-.6,.95],H:[-.45,-.6,-.95],O:[-3.4,0,0]},'C-X:1 C-Et:1 C-Me:1 C-H:1',{O:'−',C:'δ+',X:'δ−'},[['O','C'],['C-X','X']]),
+F('Transition state. C–O forms as C–Br breaks. The other three groups flatten, like an umbrella in wind.',{O:[-1.8,0,0],X:[1.9,0,0],Et:[0,1.2,0],Me:[0,-.65,1],H:[0,-.65,-1]},'C-O:.5 C-X:.5 C-Et:1 C-Me:1 C-H:1',{O:'δ−',X:'δ−'}),
+F('(R)-Butan-2-ol and bromide. The umbrella has flipped: Walden inversion.',{O:[-1.4,0,0],X:[3.2,0,0],Et:[.45,1.1,0],Me:[.45,-.6,.95],H:[.45,-.6,-.95]},'C-O:1 C-Et:1 C-Me:1 C-H:1',{X:'−'},[],[.3,0])];
+const br=[
+F('cis-But-2-ene. Both methyls are on the same side. Br₂ drifts toward the π cloud from above.',{a:[-.7,0,0],b:[.7,0,0],M:[-1.4,0,1],N:[1.4,0,1],h:[-1.4,0,-.9],i:[1.4,0,-.9],X:[0,2.3,0],Y:[0,3.4,0]},'a-b:2 a-M:1 b-N:1 a-h:1 b-i:1 X-Y:1'),
+F('The π electrons push on Br₂ and polarise it. The nearer bromine turns δ+.',{X:[0,1.8,0],Y:[0,3,0]},'a-b:2 a-M:1 b-N:1 a-h:1 b-i:1 X-Y:1',{X:'δ+',Y:'δ−'},[['a-b','X'],['X-Y','Y']]),
+F('A cyclic bromonium ion. It blocks the whole top face, so bromide can only come from below.',{X:[0,1.3,0],Y:[.9,-2.6,0],M:[-1.4,-.35,.9],N:[1.4,-.35,.9],h:[-1.4,-.35,-.9],i:[1.4,-.35,-.9]},'a-b:1 a-X:1 b-X:1 a-M:1 b-N:1 a-h:1 b-i:1',{X:'+',Y:'−'},[['Y','b'],['b-X','X']],[0,-.25]),
+F('anti addition. This is (2R,3R)-2,3-dibromobutane. Attack at the other carbon gives (2S,3S), so the product is racemic.',{X:[-.9,1.3,0],Y:[.9,-1.3,0],N:[1.4,.35,.9],i:[1.4,.35,-.9]},'a-b:1 a-X:1 b-Y:1 a-M:1 b-N:1 a-h:1 b-i:1',{},[],[0,.3])];
+const hb=[
+F('3-Methylbut-1-ene meets H–Br. The alkene takes the proton at C1.',{a:[-2,-.3,0],b:[-.7,.3,0],c:[.6,-.2,0],M:[1.9,.4,0],N:[.8,-1.5,.5],h:[.4,1,-.7],H:[-2.3,1.6,0],X:[-2.3,2.8,0]},'a-b:2 b-c:1 c-M:1 c-N:1 c-h:1 H-X:1',{H:'δ+',X:'δ−'},[['a-b','H'],['H-X','X']]),
+F('A secondary carbocation at C2. The neighbouring C3 holds a hydrogen that can move across.',{H:[-2.7,.8,0],X:[-.6,3,0]},'a-b:1 b-c:1 c-M:1 c-N:1 c-h:1 a-H:1',{b:'+',X:'−'},[['c-h','b']],[.2,-.15]),
+F('1,2-Hydride shift. The cation is now tertiary, which is more stable. Bromide closes in.',{h:[-.7,1.6,0],X:[1.2,2.3,0]},'a-b:1 b-c:1 c-M:1 c-N:1 b-h:1 a-H:1',{c:'+',X:'−'},[['X','c']]),
+F('Major product: 2-bromo-2-methylbutane.',{X:[.6,1.2,0]},'a-b:1 b-c:1 c-M:1 c-N:1 b-h:1 a-H:1 c-X:1',{},[],[0,-.3])];
+const minor=[hb[0],{...hb[1],say:'The side path: bromide catches the secondary cation before the hydride can shift.',ar:[['X','b']]},F('Minor product: 2-bromo-3-methylbutane. No rearrangement happened.',{X:[-.7,1.9,0]},'a-b:1 b-c:1 c-M:1 c-N:1 c-h:1 a-H:1 b-X:1',{},[],[0,-.3])];
+const L={C:'C',X:'Br',Y:'Br',O:'HO',Et:'C₂H₅',Me:'CH₃',M:'CH₃',N:'CH₃',H:'H',h:'H',i:'H',a:'C',b:'C',c:'C'};
+const R=[
+['(S)-2-Bromobutane + NaOH','sec-Butyl bromide. Aqueous acetone. SN2: inversion',sn,[.15,0],{}],
+['cis-But-2-ene + Br₂','(Z)-But-2-ene. CCl₄, dark. anti addition',br,[.45,-.2],{}],
+['3-Methylbut-1-ene + HBr','Isopropylethylene. No peroxide. Hydride shift, major path',hb,[0,0],{a:'CH₂',H:'H'}],
+['3-Methylbut-1-ene + HBr, side path','Same conditions. Minor product, no shift',minor,[0,0],{a:'CH₂'}]];
+const add=(name,info,frames,labels={},view=[.15,-.2])=>R.push([name,info,frames,view,labels]);
+// SN1
+add('tert-Butyl bromide + water','2-Bromo-2-methylpropane. Warm aqueous solvent. SN1',[
+F('The C–Br bond is polar and the carbon is crowded. Bromide starts to leave on its own.',{C:[0,0,0],X:[1.4,0,0],M:[-.45,1.2,0],N:[-.45,-.6,1],P:[-.45,-.6,-1],O:[-3.2,0,0],J:[-3.5,.9,0],K:[-3.5,-.9,0]},'C-X:1 C-M:1 C-N:1 C-P:1 O-J:1 O-K:1',{C:'δ+',X:'δ−'},[['C-X','X']]),
+F('A flat tertiary carbocation. Water can attack either face.',{X:[2.9,1.6,0],M:[0,1.3,0],N:[0,-.65,1.1],P:[0,-.65,-1.1]},'C-M:1 C-N:1 C-P:1 O-J:1 O-K:1',{C:'+',X:'−'},[['O','C']]),
+F('An oxonium ion. Bromide takes a proton.',{O:[-1.4,0,0],J:[-2,.9,0],K:[-2,-.9,0],M:[.45,1.2,0],N:[.45,-.6,1],P:[.45,-.6,-1]},'C-O:1 C-M:1 C-N:1 C-P:1 O-J:1 O-K:1',{O:'+',X:'−'},[['X','J'],['O-J','O']]),
+F('tert-Butyl alcohol and HBr.',{J:[-2.6,2,0],X:[-1.3,2.3,0]},'C-O:1 C-M:1 C-N:1 C-P:1 O-K:1 X-J:1')],{C:'C',O:'O',J:'H',K:'H',P:'CH₃'});
+// E2
+add('2-Bromopropane + ethoxide','Isopropyl bromide. Hot ethanol. E2 elimination',[
+F('A strong base lines up with a hydrogen anti to bromine.',{a:[-.7,0,0],b:[.7,0,0],H:[-1.3,1.2,0],X:[1.3,-1.3,0],M:[1.4,.8,.6],h:[1.2,.2,-1],j:[-1.3,-.6,.8],k:[-1.1,-.3,-1],O:[-2.8,2.4,0]},'a-b:1 a-H:1 a-j:1 a-k:1 b-X:1 b-M:1 b-h:1',{O:'−'},[['O','H'],['a-H','a-b'],['b-X','X']]),
+F('One concerted step: O–H forms, C=C forms and C–Br breaks together.',{H:[-1.9,1.6,0],X:[1.7,-1.8,0]},'a-b:1.5 a-H:.5 O-H:.5 a-j:1 a-k:1 b-X:.5 b-M:1 b-h:1',{O:'δ−',X:'δ−'}),
+F('Propene, ethanol and bromide.',{H:[-2.4,2.1,0],X:[2.5,-2.4,0]},'a-b:2 O-H:1 a-j:1 a-k:1 b-M:1 b-h:1',{X:'−'},[],[.2,0])],{a:'C',b:'C',j:'H',k:'H',O:'C₂H₅O'});
+// carbonyl additions
+const co={C:[0,0,0],O:[0,1.4,0],M:[-1.2,-.7,0],N:[1.2,-.7,0],Q:[-.6,.3,2.8],K:[2.8,2.4,0]};
+const carbonyl=(say,end)=>[F(say,co,'C-O:2 C-M:1 C-N:1',{C:'δ+',O:'δ−',Q:'−'},[['Q','C'],['C-O','O']]),
+F('A tetrahedral alkoxide. It picks up a proton.',{Q:[0,-.3,1.4],O:[0,1.4,-.4]},'C-O:1 C-M:1 C-N:1 C-Q:1',{O:'−'},[['O','K']]),
+F(end,{K:[1,1.9,-.4]},'C-O:1 C-M:1 C-N:1 C-Q:1 O-K:1')];
+add('Acetone + NaBH₄','Propanone. Methanol. Hydride reduction',carbonyl('Hydride from borohydride approaches the carbonyl carbon from one face.','Propan-2-ol.'),{C:'C',O:'O',Q:'H',K:'H'});
+add('Acetaldehyde + HCN','Ethanal. Trace cyanide. Nucleophilic addition',carbonyl('Cyanide attacks. Both faces of the flat aldehyde are equally open.','2-Hydroxypropanenitrile, formed as a racemate.'),{C:'C',O:'O',N:'H',Q:'NC',K:'H'});
+// saponification
+add('Methyl acetate + NaOH','Methyl ethanoate. Water. Saponification',[
+F('Hydroxide attacks the ester carbonyl.',{C:[0,0,0],O:[0,1.4,0],M:[-1.3,-.6,0],E:[1.3,-.6,0],Q:[-.5,.2,2.8],K:[-1,.6,3.2]},'C-O:2 C-M:1 C-E:1 Q-K:1',{C:'δ+',Q:'−'},[['Q','C'],['C-O','O']]),
+F('Tetrahedral intermediate. The oxygen lone pair pushes back down.',{Q:[-.2,-.5,1.4],K:[-.9,-1,2],O:[0,1.4,-.4]},'C-O:1 C-M:1 C-E:1 C-Q:1 Q-K:1',{O:'−'},[['O','C-O'],['C-E','E']]),
+F('Methoxide leaves, then takes the acid proton.',{O:[0,1.4,0],E:[2.6,-1.2,0]},'C-O:2 C-M:1 C-Q:1 Q-K:1',{E:'−'},[['E','K'],['Q-K','Q']]),
+F('Acetate and methanol. The charge is shared by both oxygens, so this step does not reverse.',{K:[2.4,-2.4,0]},'C-O:1.5 C-M:1 C-Q:1.5 E-K:1',{Q:'δ−',O:'δ−'})],{C:'C',O:'O',E:'OCH₃',Q:'O',K:'H'});
+// Diels-Alder
+add('Buta-1,3-diene + ethene','Butadiene. Heat. Diels–Alder cycloaddition',[
+F('The diene sits in its s-cis shape. Ethene approaches.',{a:[-.2,1.4,0],b:[-1.4,.7,0],c:[-1.4,-.7,0],d:[-.2,-1.4,0],e:[2.8,.7,0],f:[2.8,-.7,0]},'a-b:2 b-c:1 c-d:2 e-f:2',{},[['a-b','b-c'],['c-d','d'],['e-f','e']]),
+F('A ring of six electrons moves at once.',{e:[1.7,.7,0],f:[1.7,-.7,0]},'a-b:1.5 b-c:1.5 c-d:1.5 e-f:1.5 a-e:.5 d-f:.5'),
+F('Cyclohexene. Two new σ bonds and one π bond.',{a:[0,1.4,0],d:[0,-1.4,0],e:[1.2,.7,0],f:[1.2,-.7,0]},'a-b:1 b-c:2 c-d:1 e-f:1 a-e:1 d-f:1',{},[],[-.2,0])],{d:'C',e:'C',f:'C'},[0,0]);
+// 2-step synthesis (6 frames): auto-opens in Bond-line mode
+add('Cyclohexene → trans-cyclohexane-1,2-diol','mCPBA, then H₃O⁺ / H₂O. Epoxidation and anti ring opening',[
+F('Cyclohexene with mCPBA above the top face. The π cloud approaches the electrophilic oxygen.',{a:[-.7,1.2,.05],b:[.7,1.2,-.05],c:[1.4,0,.22],d:[.7,-1.2,-.22],e:[-.7,-1.2,.22],f:[-1.4,0,-.22],o:[0,1.5,2.2],g:[0,2.7,2.8]},'a-b:2 b-c:1 c-d:1 d-e:1 e-f:1 f-a:1 o-g:1',{o:'δ+',g:'δ−'},[['a-b','o'],['o-g','g']]),
+F('Concerted oxygen transfer from the top face. Both C–O bonds form together as the O–O bond breaks.',{o:[0,1.35,1.45],g:[0,3.1,2.6]},'a-b:1.5 b-c:1 c-d:1 d-e:1 e-f:1 f-a:1 a-o:.5 b-o:.5 o-g:.5',{o:'δ+',g:'δ−'}),
+F('Cyclohexene oxide (epoxide). An acid proton approaches the ring oxygen from above.',{o:[0,1.35,1.05],g:[0,3.6,3.2],hp:[0,2.7,1.6]},'a-b:1 b-c:1 c-d:1 d-e:1 e-f:1 f-a:1 a-o:1 b-o:1',{hp:'+'},[['o','hp']]),
+F('Protonated epoxide. The top face is blocked, so water attacks C2 from below (anti).',{o:[0,1.35,1.05],hp:[0,2.2,1.6],w:[1.1,.85,-2.5],j:[1.85,1.2,-2.9],k:[.4,.45,-3.1]},'a-b:1 b-c:1 c-d:1 d-e:1 e-f:1 f-a:1 a-o:1 b-o:1 o-hp:1 w-j:1 w-k:1',{o:'+'},[['w','b'],['b-o','o']],[0,.15]),
+F('Ring-opened oxonium ion. The two oxygens now sit on opposite faces. Another water removes a proton.',{o:[-1.05,1.5,1.05],hp:[-1.1,2.4,1.35],w:[1.1,1.35,-1.25],j:[1.9,1.75,-1.65],k:[.5,1.05,-1.95],m:[2.9,2.4,-2.1]},'a-b:1 b-c:1 c-d:1 d-e:1 e-f:1 f-a:1 a-o:1 o-hp:1 b-w:1 w-j:1 w-k:1',{w:'+'},[['m','j'],['w-j','w']],[0,-.1]),
+F('trans-Cyclohexane-1,2-diol. anti addition across the ring gives the trans isomer.',{o:[-1.05,1.5,1.05],hp:[-1.1,2.4,1.35],w:[1.1,1.35,-1.25],j:[2.7,2.35,-1.9],k:[.5,1.05,-1.95],m:[3.3,2.75,-2.2]},'a-b:1 b-c:1 c-d:1 d-e:1 e-f:1 f-a:1 a-o:1 o-hp:1 b-w:1 w-k:1 m-j:1',{},[],[0,.1])],{a:'C',b:'C',c:'C',d:'C',e:'C',f:'C',o:'O',g:'ArCO₂',hp:'H',w:'O',j:'H',k:'H',m:'H₂O'},[.5,-.35]);
+const BUILTIN=R.length;
+let r,fr,i=0,from,to,t0=0,rot,auto=0,scale=1,fs=false,fsText=false;
+const prefs={dw:true,d3:true,da:true,sar:1,sch:1,spc:1};
+try{Object.assign(prefs,JSON.parse(localStorage.getItem('oregano.prefs'))||{})}catch(e){}
+const savePrefs=()=>{try{localStorage.setItem('oregano.prefs',JSON.stringify(prefs))}catch(e){}};
+const $=id=>document.getElementById(id);
+const bonds=s=>Object.fromEntries(s.split(' ').map(x=>{const[k,v]=x.split(':');return[k,+v]}));
+let bl=false;
+const setBl=on=>{bl=!!on;$('bl').setAttribute('aria-pressed',bl)};
+function load(k){r=R[k];let p={};fr=r[2].map(f=>({...f,p:p={...p,...f.p},b:bonds(f.b)}));rot=[...r[3]];scale=1;i=0;from=to=fr[0];auto=0;setBl(fr.length>=6||r[6]===true);ui();list()}
+function go(k){if(k<0||k>=fr.length)return;from=fr[i];to=fr[k];i=k;t0=performance.now();ui()}
+function ui(){$('prev').disabled=$('fsp').disabled=!i;$('next').disabled=$('fsn').disabled=i==fr.length-1;$('say').textContent=$('fst').textContent=fr[i].say;$('n').textContent=`Step ${i+1} of ${fr.length}`;$('play').textContent=auto?'Pause':'Play';$('fsl').textContent=auto?'❚❚':'▶'}
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let dir=false;
+const director=on=>{dir=on;$('dir').setAttribute('aria-pressed',on)};
+// picks the angle where atoms overlap least, staying close to head-on
+function best(f){if(f.cam)return f.cam;const pts=Object.values(f.p);let top=-1e9;
+for(let cx=-.7;cx<=.71;cx+=.1)for(let cy=-1.2;cy<=1.21;cy+=.1){
+const q=pts.map(([x,y,z])=>[x*Math.cos(cy)+z*Math.sin(cy),y*Math.cos(cx)-(z*Math.cos(cy)-x*Math.sin(cy))*Math.sin(cx)]);
+let min=9,sum=0,n=0;for(let a=0;a<q.length;a++)for(let b=a+1;b<q.length;b++){const d=Math.hypot(q[a][0]-q[b][0],q[a][1]-q[b][1]);min=Math.min(min,d);sum+=Math.min(d,1.5);n++}
+const score=2*Math.min(min,1)+sum/(n||1)-.15*(Math.abs(cx)+Math.abs(cy));
+if(score>top){top=score;f.cam=[cx,cy]}}
+return f.cam}
+function draw(now){
+if(dir){const t=best(to);rot=rot.map((v,n)=>v+(t[n]-v)*(calm?1:.08))}
+const u=calm?1:Math.min(1,(now-t0)/1600);
+// slow, then fast, then an elastic settle
+const e=u<.6?1.07*(u/.6)**3:1+.07*Math.cos((u-.6)*24)*(1-u)/.4;
+const s=Math.min(1,e),rec=u>.6?Math.sin((u-.6)*24)*(1-u):0;
+const[cx,cy]=prefs.d3?rot:[0,0],P={};
+const zoom=Math.min(55,150/Math.max(1,...Object.values(to.p).map(a=>Math.hypot(...a))))*scale;
+for(const k in to.p){const B=to.p[k],A=from.p[k]||B;let[x,y,z]=A.map((v,n)=>v+(B[n]-v)*e);
+if(!prefs.d3)z=0;
+x+=to.push[0]*rec;y+=to.push[1]*rec;
+const x1=x*Math.cos(cy)+z*Math.sin(cy),z1=z*Math.cos(cy)-x*Math.sin(cy),y1=y*Math.cos(cx)-z1*Math.sin(cx),z2=y*Math.sin(cx)+z1*Math.cos(cx),f=prefs.d3?1+z2*.07:1;
+P[k]=[200+x1*zoom*f,170-y1*zoom*f,z2]}
+const lblOf=k=>r[4][k]||L[k]||k;
+const isC=k=>/^(C|CH[₂₃23]?)$/.test(lblOf(k));
+const hideLbl=new Set(),hideH=new Set();
+if(bl){
+const arTok=new Set(to.ar.flat().flatMap(x=>String(x).split('-')));
+for(const k in P){
+if(isC(k)&&Object.keys(P).length>1)hideLbl.add(k);
+else if(lblOf(k)==='H'&&!to.q[k]&&!from.q[k]&&!arTok.has(k)){
+const nb=Object.entries({...from.b,...to.b}).filter(([bk,v])=>v>0&&bk.split('-').includes(k));
+const reactive=nb.some(([,v])=>v<.98);
+if(nb.length&&!reactive&&nb.every(([bk])=>{const o=bk.split('-').find(x=>x!==k);return o&&isC(o)})){hideH.add(k);hideLbl.add(k)}}}}
+let o='';const line=(x,y,X,Y,extra='')=>o+=`<line x1="${x}" y1="${y}" x2="${X}" y2="${Y}" stroke="var(--fg)" stroke-width="2" ${bl?'stroke-linecap="round"':''} ${extra}/>`;
+for(const k of new Set([...Object.keys(from.b),...Object.keys(to.b)])){
+const[a,b]=k.split('-');if(hideH.has(a)||hideH.has(b)||!P[a]||!P[b])continue;
+const w=(from.b[k]||0)+((to.b[k]||0)-(from.b[k]||0))*s;if(w<.02)continue;
+const A=P[a],B=P[b],dx=B[0]-A[0],dy=B[1]-A[1],d=Math.hypot(dx,dy)||1,nx=-dy/d,ny=dx/d;
+const tA=hideLbl.has(a)?0:13/d,tB=hideLbl.has(b)?0:13/d;
+const x=A[0]+dx*tA,y=A[1]+dy*tA,X=B[0]-dx*tB,Y=B[1]-dy*tB,z=B[2]-A[2];
+if(w<.98){line(x,y,X,Y,`stroke-dasharray="4 5" opacity="${.3+w*.7}"`)}
+else if(prefs.dw&&prefs.d3&&w<1.02&&z>.45)o+=`<path d="M${x} ${y}L${X+nx*6} ${Y+ny*6}L${X-nx*6} ${Y-ny*6}Z" fill="var(--fg)"/>`;
+else if(prefs.dw&&prefs.d3&&w<1.02&&z<-.45)for(let n=1;n<8;n++){const m=n/8,px=x+(X-x)*m,py=y+(Y-y)*m;line(px+nx*6*m,py+ny*6*m,px-nx*6*m,py-ny*6*m)}
+else if(w>1.02){line(x+nx*3,y+ny*3,X+nx*3,Y+ny*3);line(x-nx*3,y-ny*3,X-nx*3,Y-ny*3,w<1.98?`stroke-dasharray="4 5"`:'')}
+else line(x,y,X,Y)}
+const text=(x,y,v,size,al=1)=>o+=`<text x="${x}" y="${y}" font-size="${size}" text-anchor="middle" dominant-baseline="central" fill="var(--fg)" opacity="${al}">${v}</text>`;
+const hub=Object.keys(P).find(c=>Object.entries(to.b).filter(([k,v])=>v>0&&k.split('-').includes(c)).length>=5);
+if(hub&&u>.6){const near=[hub,...Object.keys(to.b).map(k=>k.split('-')).filter(k=>k.includes(hub)).flat()],xs=near.map(k=>P[k][0]),ys=near.map(k=>P[k][1]);
+const l=Math.min(...xs)-24,rt=Math.max(...xs)+28,tp=Math.min(...ys)-24,bt=Math.max(...ys)+22;
+o+=`<path d="M${l+9} ${tp}H${l}V${bt}H${l+9}M${rt-9} ${tp}H${rt}V${bt}H${rt-9}" fill="none" stroke="var(--fg)" stroke-width="2"/>`;
+if(Object.entries(to.b).some(([k,v])=>v<1&&v>0&&k.split('-').includes(hub)))text(rt+9,tp,'\u2021',20)}
+for(const k of Object.keys(P).sort((a,b)=>P[a][2]-P[b][2])){if(hideH.has(k))continue;const[x,y]=P[k];if(!hideLbl.has(k))text(x,y,lblOf(k),20);
+const q=to.q[k]||from.q[k];if(q){const isP=/δ/.test(q),sz=19*(isP?prefs.spc:prefs.sch),ox=hideLbl.has(k)?10:17,oy=hideLbl.has(k)?-12:-17;text(x+ox,y+oy,q,sz,to.q[k]?(from.q[k]?1:s):1-s)}}
+if(u>=1){if(prefs.da){const pt=k=>{const[a,b]=k.split('-').map(n=>P[n]);return b?[(a[0]+b[0])/2,(a[1]+b[1])/2]:a};
+const g=calm?1:Math.min(1,(now-t0-1600)/600),ak=prefs.sar,ah=10*ak,aw=5*ak;
+for(const[a,b]of to.ar){const A=pt(a),B=pt(b),mx=(A[0]+B[0])/2+(B[1]-A[1])*.45,my=(A[1]+B[1])/2-(B[0]-A[0])*.45;
+const d=Math.hypot(B[0]-mx,B[1]-my)||1,ux=(B[0]-mx)/d,uy=(B[1]-my)/d,ex=B[0]-ux*(12+3*ak),ey=B[1]-uy*(12+3*ak);
+o+=`<path d="M${A[0]} ${A[1]}Q${mx} ${my} ${ex} ${ey}" fill="none" stroke="var(--fg)" stroke-width="${1.5*ak}" pathLength="1" stroke-dasharray="${g} 1"/>`;
+if(g>=1)o+=`<path d="M${ex} ${ey}l${-ux*ah-uy*aw} ${-uy*ah+ux*aw}l${uy*ah} ${-ux*ah}Z" fill="var(--fg)"/>`}}
+if(auto&&now-t0>4000){if(i<fr.length-1)go(i+1);else{auto=0;ui()}}}
+if(fs&&fsText){const vis=Object.keys(P).filter(k=>!hideH.has(k)).map(k=>P[k]);
+if(vis.length){const xs=vis.map(a=>a[0]),ys=vis.map(a=>a[1]);
+const gaps={bottom:320-Math.max(...ys)-24,top:Math.min(...ys),left:Math.min(...xs),right:400-Math.max(...xs)};
+const side=Object.entries(gaps).sort((a,b)=>b[1]-a[1])[0][0];
+const el=$('fst');el.className='on '+side}}
+$('v').innerHTML=o;requestAnimationFrame(draw)}
+function delSaved(k){
+if(k<BUILTIN)return;
+const name=R[k][0];if(!confirm(`Delete “${name}”?`))return;
+const si=k-BUILTIN;R.splice(k,1);
+try{const a=JSON.parse(localStorage.getItem('oregano.lib'))||[];a.splice(si,1);localStorage.setItem('oregano.lib',JSON.stringify(a))}catch(e){}
+if(window.syncSaved)window.syncSaved();
+const cur=R.indexOf(r);
+if(cur===-1)load(Math.max(0,Math.min(k,R.length-1)));else list()}
+function list(){const q=$('q').value.toLowerCase();$('list').innerHTML='';let n=0;
+R.forEach((x,k)=>{if(!(x[0]+x[1]).toLowerCase().replace(/₂/g,'2').includes(q))return;n++;
+const row=document.createElement('div');row.className='lrow';
+const b=document.createElement('button');b.innerHTML=`${x[0]}<small>${x[1]}</small>`;b.setAttribute('aria-pressed',x===r);b.onclick=()=>load(k);row.append(b);
+if(k>=BUILTIN){const del=document.createElement('button');del.className='del';del.textContent='×';del.title='Delete '+x[0];del.setAttribute('aria-label','Delete '+x[0]);del.onclick=()=>delSaved(k);row.append(del)}
+$('list').append(row)});
+if(!n)$('list').textContent='Not in the library yet. Try “bromide”, “butene” or “HBr”.'}
+$('q').oninput=list;
+$('next').onclick=()=>{auto=0;go(i+1)};$('prev').onclick=()=>{auto=0;go(i-1)};
+$('play').onclick=()=>{auto=!auto;if(auto)go(i<fr.length-1?i+1:0);else ui()};
+const clampZ=z=>Math.max(.4,Math.min(3.5,z));
+const syncPrefs=()=>{$('dw').setAttribute('aria-pressed',prefs.dw);$('d3').setAttribute('aria-pressed',prefs.d3);$('da').setAttribute('aria-pressed',prefs.da);
+for(const k of['sar','sch','spc']){$(k).value=prefs[k];$(k+'v').textContent=Number(prefs[k]).toFixed(2)+'×'}};
+syncPrefs();
+for(const k of['dw','d3','da'])$(k).onclick=()=>{prefs[k]=!prefs[k];syncPrefs();savePrefs()};
+for(const k of['sar','sch','spc'])$(k).oninput=()=>{prefs[k]=+$(k).value;syncPrefs();savePrefs()};
+$('zin').onclick=()=>{scale=clampZ(scale*1.2)};
+$('zout').onclick=()=>{scale=clampZ(scale/1.2)};
+$('reset').onclick=()=>{director(false);rot=[...r[3]];scale=1};
+$('bl').onclick=()=>setBl(!bl);
+$('dir').onclick=()=>director(!dir);
+const setFs=on=>{fs=!!on;$('stage').classList.toggle('fs',fs);if(!fs){$('fst').className='';document.fullscreenElement&&document.exitFullscreen?.().catch(()=>{})}
+else{$('stage').requestFullscreen?.().catch(()=>{});screen.orientation?.lock?.('landscape').catch(()=>{})}};
+$('fs').onclick=()=>setFs(true);
+$('fsx').onclick=()=>setFs(false);
+$('fsp').onclick=$('prev').onclick;
+$('fsn').onclick=$('next').onclick;
+$('fsl').onclick=$('play').onclick;
+$('fstg').onclick=()=>{fsText=!fsText;$('fstg').setAttribute('aria-pressed',fsText);$('fst').classList.toggle('on',fsText)};
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&fs)setFs(false)});
+document.addEventListener('keydown',e=>{if(!fs)return;if(e.key=='Escape')setFs(false);else if(e.key=='ArrowRight')$('next').onclick();else if(e.key=='ArrowLeft')$('prev').onclick();else if(e.key==' '){e.preventDefault();$('play').onclick()}});
+const pts=new Map();let pinch=0;const v=$('v');
+v.addEventListener('wheel',e=>{e.preventDefault();scale=clampZ(scale*(e.deltaY<0?1.12:.89))},{passive:false});
+v.onpointerdown=e=>{director(false);pts.set(e.pointerId,[e.clientX,e.clientY]);v.setPointerCapture(e.pointerId);if(pts.size==2){const[a,b]=[...pts.values()];pinch=Math.hypot(a[0]-b[0],a[1]-b[1])}};
+v.onpointerup=v.onpointercancel=e=>{pts.delete(e.pointerId);if(pts.size<2)pinch=0};
+v.onpointermove=e=>{if(!pts.has(e.pointerId))return;const prev=pts.get(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);
+if(pts.size==2){const[a,b]=[...pts.values()],nd=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch>0)scale=clampZ(scale*(nd/pinch));pinch=nd}
+else if(prefs.d3){rot[1]+=(e.clientX-prev[0])*.01;rot[0]+=(e.clientY-prev[1])*.01}};
+load(0);requestAnimationFrame(draw);
+</script>
+<script>
+// Each user supplies their own key; none is stored in this file.
+(()=>{
+const ask=async(prompt,o={})=>{
+if(window.mode=='copy'){window.lastPrompt=prompt;throw{code:'not_granted'}}
+if(window.mode=='paste')return{text:$('io').value};
+const KEY=localStorage.getItem('oregano.key');if(!KEY)throw{code:'connect your Gemini account first'};
+const res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':KEY},
+body:JSON.stringify({contents:[{parts:[{text:prompt}]}],...(o.webSearch&&{tools:[{google_search:{}}]})})}).catch(()=>{throw{code:'no connection'}});
+if(!res.ok)throw{code:res.status==429?'rate_limited':'Google error '+res.status};
+const c=(await res.json()).candidates?.[0];
+return{text:(c?.content?.parts||[]).map(p=>p.thought?'':p.text||'').join(''),truncated:c?.finishReason=='MAX_TOKENS'}};
+ask.limits=async()=>({webSearch:true});
+window.claude={use:async()=>ask};
+})();
+</script>
+<script>
+(()=>{
+const KEY='oregano.lib';let sample=null,web=false;
+const clean=s=>String(s??'').replace(/[<>&"]/g,'').slice(0,300);
+function shape(frames,labels){
+let raw0={},pos={};const el=k=>/^(HO|OH)/.test(labels[k])?'O':(labels[k].match(/Cl|Br|Si|[A-Z]/)||['C'])[0];
+frames.forEach(f=>{
+const raw={...raw0,...f.p},ids=Object.keys(raw),flat=ids.every(k=>Math.abs(raw[k][2])<.1);
+ids.forEach((k,i)=>{pos[k]=pos[k]?pos[k].map((v,n)=>v+raw[k][n]-raw0[k][n]):[...raw[k]];if(flat&&!raw0[k])pos[k][2]+=(i%3-1)*.5});
+raw0=raw;const nb={},T={};ids.forEach(k=>nb[k]=[]);
+for(const x of f.b.split(' ').filter(Boolean)){const[k,o]=x.split(':'),[a,b]=k.split('-');nb[a].push([b,+o]);nb[b].push([a,+o])}
+const key=(a,b)=>a<b?a+' '+b:b+' '+a,dist=(a,b)=>Math.hypot(...pos[a].map((v,n)=>v-pos[b][n]))||.01;
+for(const c of ids){const N=nb[c],n=N.length,sum=N.reduce((s,x)=>s+x[1],0),e=el(c),q=f.q[c]||'';
+N.forEach(([a,o])=>T[key(c,a)]=[o<1?1.8:o>2?1.15:o>1.6?1.25:1.4,.3]);
+let ax=N.filter(x=>x[1]<1).map(x=>x[0]);
+if(n==5&&ax.length!=2){let far=0;for(const[a]of N)for(const[b]of N)if(a<b&&dist(a,b)>far){far=dist(a,b);ax=[a,b]}}
+for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){const a=N[i][0],b=N[j][0],A=ax.includes(a),B=ax.includes(b);
+let t=109.5;
+if(n==5)t=A&&B?180:A||B?90:120;else if(n>5)t=90;
+else if(n==3)t=e=='B'||q=='+'&&e=='C'||N.some(x=>x[1]>1)?120:107;
+else if(n==2)t=N.some(x=>x[1]==3)||sum>=4?180:e=='O'||e=='S'?105:q=='+'||N.some(x=>x[1]>1)?120:110;
+const r=1.4;T[key(a,b)]=[2*r*Math.sin(t*Math.PI/360)*(n>4&&t==90?1.1:1),.15]}}
+const seed=JSON.parse(JSON.stringify(pos));
+for(let it=0;it<500;it++){for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++){
+const a=ids[i],b=ids[j],d=dist(a,b),t=T[key(a,b)];if(!t&&d>=2.3)continue;
+const m=((t?t[0]:2.3)-d)*(t?t[1]:.08)/2/d;
+pos[a].forEach((v,n)=>{const s=(v-pos[b][n])*m;pos[a][n]+=s;pos[b][n]-=s})}
+if(it<300)for(const k of ids)pos[k]=pos[k].map((v,n)=>v+(seed[k][n]-v)*.004)}
+f.p=JSON.parse(JSON.stringify(pos));
+// partial charges on both ends of a five-coordinate anionic transition state
+for(const c of ids)if(nb[c].length==5&&frames[0]&&Object.values(frames[0].q).includes('\u2212'))for(const[a,o]of nb[c])if(o<1)f.q[a]='\u03b4\u2212';
+});}
+function parse(d){
+const frames=d.frames.slice(0,20),first={};
+for(const f of frames)for(const[k,v]of Object.entries(f.p||{}))first[k]??=v;
+frames[0]={...frames[0],p:{...first,...frames[0].p}};
+const ids=Object.keys(first).filter(k=>/^[^-\s:]+$/.test(k));if(!ids.length)throw 0;
+const bs=b=>Array.isArray(b)?b.join(' '):b&&typeof b=='object'?Object.entries(b).map(x=>x.join(':')).join(' '):String(b||'');
+const xyz=a=>{if(!Array.isArray(a))a=[a.x,a.y,a.z];const v=[0,1,2].map(n=>Number(a[n]||0));if(!v.every(Number.isFinite))throw 0;return v};
+const ref=s=>String(s).split('-').every(k=>ids.includes(k));
+const out=frames.map(f=>F(clean(f.say),
+Object.fromEntries(Object.entries(f.p||{}).filter(([k])=>ids.includes(k)).map(([k,v])=>[k,xyz(v)])),
+bs(f.b).split(/[\s,]+/).filter(x=>{const[k,v]=x.split(':');return k.split('-').length==2&&ref(k)&&+v>0&&+v<=3}).join(' '),
+Object.fromEntries(Object.entries(f.q||{}).map(([k,v])=>[k,clean(v)])),
+(f.ar||[]).filter(a=>a.length==2&&a.every(ref)),xyz(f.push||[]).slice(0,2)));
+const used=new Set();
+out.forEach(f=>{for(const x of f.b.split(' ').filter(Boolean))x.split(':')[0].split('-').forEach(k=>used.add(k));
+Object.keys(f.q).forEach(k=>used.add(k));f.ar.flat().forEach(t=>String(t).split('-').forEach(k=>used.add(k)))});
+if(used.size){out.forEach(f=>{for(const k of Object.keys(f.p))if(!used.has(k))delete f.p[k]})}
+const keptIds=used.size?ids.filter(k=>used.has(k)):ids;
+const labels=Object.fromEntries(keptIds.map(k=>[k,clean(d.labels?.[k]||'C')]));
+const src=(d.sources||[]).filter(u=>/^https:\/\//.test(u)).slice(0,4);
+shape(out,labels);
+return[clean(d.name),clean(d.info)+' (AI-made, unverified)',out,[.2,-.2],labels,src,d.bondline===true||out.length>=6]}
+window.oreganoParse=parse;
+const base=load;
+load=k=>{base(k);director(!!R[k]?.[5]);$('src').replaceChildren(...(R[k]?.[5]||[]).map(u=>{const a=document.createElement('a');a.href=u;a.textContent=u;a.target='_blank';a.rel='noopener';a.style.cssText='display:block;color:inherit;overflow-wrap:anywhere';return a}))};
+let saved=[];try{saved=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
+for(const d of saved)try{R.push(parse(d))}catch(e){}
+window.syncSaved=()=>{try{saved=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){saved=[]}};
+list();
+const show=()=>{const q=$('q').value.trim();$('gen').hidden=!q||!sample;$('goo').hidden=!q;$('goo').href='https://www.google.com/search?q='+encodeURIComponent(q+' reaction mechanism')};
+$('q').addEventListener('input',show);
+window.claude?.use?.('sample').then(async s=>{sample=s;if(s)web=(await s.limits()).webSearch;show()});
+$('gen').onclick=async()=>{
+const q=$('q').value.trim();$('gen').disabled=true;$('stat').textContent='Building the mechanism. This can take a minute.';
+const ask=async search=>{
+const{text,truncated}=await sample(`Make an animated organic mechanism for: ${q}
+${web?'Search the web to check the mechanism and products.':''}
+Reply with JSON only: {"name","info":"IUPAC names, conditions, mechanism type","labels":{atomId:"C|H|Br|CH₃|..."},"frames":[{"say":"one or two sentences","p":{atomId:[x,y,z]},"b":"id-id:order id-id:order","q":{atomId:"δ+|δ−|+|−"},"ar":[["atomId or id-id","atomId or id-id"]],"push":[0,0]}],"sources":["https url"]}
+Rules: 3-6 frames for single-step/short mechanisms, or up to 20 frames for multi-step syntheses (add "bondline":true when 6+ frames or cyclic/skeletal). Keep it uncluttered: at most 14 labelled atoms for short reactions or up to 24 atoms in bond-line mode (carbons and spectator C-H hydrogens are drawn as bare 3D vertices automatically), group every spectator substituent into one label (CH₃, C₂H₅, Ph, OH), omit spectator ions, never arrange atoms in a ring unless the molecule is cyclic. atomIds are letters or digits. Frame 1 positions EVERY atom; later frames list only atoms that move, and reacting atoms must move clearly. Use real 3D z values: sp3 tetrahedral, sp2 trigonal planar, sp linear; five-coordinate centres are trigonal bipyramidal with incoming and leaving groups axial. b lists all bonds in that frame (orders .5, 1, 1.5, 2, 3); forming and breaking bonds are .5 in transition states. q must show every formal charge (+ or −) and every partial charge (δ+ or δ−), including polar bonds in reactants and both partial charges in transition states. ar are the electron-pair arrows leading to the next frame. x from -3.4 to 3.4, y (up) from -2.7 to 2.7, z toward viewer; bond length about 1.4; get stereochemistry right. ATOM CONSERVATION (strict): Every atomId in "labels" must appear in frames[0].p AND stay accounted for in every frame (bonded, or clearly moving away/approaching as a leaving group or reagent). Never silently drop atoms, leave stray unbonded spectator atoms behind, or reference any atomId in b/q/ar/p that is not in "labels". Before replying, double-check: (1) count(labels) == count(frames[0].p), (2) every bond endpoint exists in "labels", (3) every formal and partial charge balances. For ionic or radical cases say so in "say". If this is not a real reaction, reply {"error":"reason"}.`,{modelTier:'complex',cache:false,...(search&&{webSearch:true})});
+if(truncated)throw{code:'reply_cut_off'};
+const d=JSON.parse(text.slice(text.indexOf('{'),text.lastIndexOf('}')+1));
+return{d,made:d.error?null:parse(d)}};
+try{
+let res;
+try{res=await ask(web)}catch(e){if(e?.code==='rate_limited'||e?.code==='not_granted')throw e;$('stat').textContent='First attempt failed. Trying once more.';res=await ask(false)}
+const{d,made}=res;
+if(d.error)$('stat').textContent=clean(d.error);
+else{R.push(made);saved.push(d);try{localStorage.setItem(KEY,JSON.stringify(saved))}catch(e){}$('q').value='';list();show();load(R.length-1);$('stat').textContent=''}
+}catch(e){$('stat').textContent=e?.code==='rate_limited'?'Usage limit reached. Try again later.':'Could not build that one ('+(e?.code||'unreadable reply')+'). Try naming the reactant, reagent and conditions.'}
+$('gen').disabled=false};
+})();
+</script>
+<script>
+(()=>{
+// Tabs
+const views={ta:$('aniv'),tl:$('libv')};
+const setTab=id=>{for(const[k,el]of Object.entries(views)){el.hidden=k!==id;$(k).setAttribute('aria-pressed',k===id)}};
+for(const k of Object.keys(views))$(k).onclick=()=>setTab(k);
+
+// Unified Add (single + bulk JSON + generate list + copy prompt) & Backup
+const LIB='oregano.lib',WIKI='oregano.wiki',PREFS='oregano.prefs';
+const readLib=()=>{try{return JSON.parse(localStorage.getItem(LIB))||[]}catch(e){return[]}};
+const writeLib=a=>{try{localStorage.setItem(LIB,JSON.stringify(a))}catch(e){}};
+const norm=d=>(String(d?.name||'').trim().toLowerCase()+'|'+(d?.frames?.length||0));
+const importItems=items=>{
+const saved=readLib(),seen=new Set(saved.map(norm));
+let ok=0,dup=0,bad=0;
+for(const d of items){const key=norm(d);if(seen.has(key)){dup++;continue}
+try{const made=window.oreganoParse(d);R.push(made);saved.push(d);seen.add(key);ok++}catch(e){bad++}}
+if(ok){writeLib(saved);window.syncSaved?.();list()}
+return{ok,dup,bad}};
+
+$('bjson').onclick=()=>{
+const raw=$('io').value.trim();if(!raw){$('am').textContent='Paste JSON first.';return}
+let items=[];
+try{const j=JSON.parse(raw);items=Array.isArray(j)?j:Array.isArray(j.saved)?j.saved:Array.isArray(j.reactions)?j.reactions:[j]}
+catch(e){items=raw.split(/\n+/).map(l=>l.trim()).filter(Boolean).map(l=>{try{return JSON.parse(l.slice(l.indexOf('{'),l.lastIndexOf('}')+1))}catch(err){return null}}).filter(Boolean)}
+if(!items.length){$('am').textContent='Could not read any JSON reactions.';return}
+const{ok,dup,bad}=importItems(items);
+$('am').textContent=`Added ${ok}. ${dup?dup+' duplicate(s) skipped. ':''}${bad?bad+' unreadable.':''}`.trim();
+if(ok){$('io').value='';if(ok===1&&items.length===1){setTab('ta');load(R.length-1)}}};
+
+$('bgen').onclick=async()=>{
+const lines=$('io').value.split(/\n/).map(l=>l.trim()).filter(Boolean);
+if(!lines.length){$('am').textContent='Enter one or more reaction names first.';return}
+if(!localStorage.getItem('oregano.key')){$('am').textContent='Connect your Gemini key first.';return}
+$('bgen').disabled=true;let ok=0,fail=0;
+for(let idx=0;idx<lines.length;idx++){
+const name=lines[idx];$('am').textContent=`Generating ${idx+1} of ${lines.length}: ${name}`;
+const before=R.length;$('q').value=name;$('gen').disabled=false;await $('gen').onclick();
+if(R.length>before)ok++;else{fail++;if(/limit/i.test($('stat').textContent)){$('am').textContent=`Stopped at ${idx+1}: usage limit. Added ${ok}.`;break}}}
+$('q').value='';list();$('bgen').disabled=false;
+if(!/Stopped/.test($('am').textContent))$('am').textContent=`Done. Added ${ok}, failed ${fail}.`};
+
+$('cp').onclick=async()=>{
+const q=($('q').value||$('io').value.split(/\n/)[0]||'').trim();
+if(!q){$('am').textContent='Type a reaction name in the box or search bar first.';return}
+$('q').value=q;window.mode='copy';$('gen').disabled=false;await $('gen').onclick();window.mode='';$('stat').textContent='';
+try{await navigator.clipboard.writeText(window.lastPrompt);$('am').textContent='Prompt copied.'}
+catch(e){$('io').value=window.lastPrompt;$('io').select();$('am').textContent='Select and copy the prompt.'}};
+
+$('exp').onclick=()=>{
+const payload={app:'oregano',version:1,exportedAt:new Date().toISOString(),saved:readLib(),
+wiki:(()=>{try{return JSON.parse(localStorage.getItem(WIKI))||[]}catch(e){return[]}})(),
+prefs:(()=>{try{return JSON.parse(localStorage.getItem(PREFS))||{}}catch(e){return{}}})()};
+const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
+const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='oregano-backup.json';a.click();
+setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+$('em').textContent=`Exported ${payload.saved.length} saved reaction(s).`};
+
+$('imp').onchange=async e=>{
+const f=e.target.files?.[0];if(!f)return;
+try{const data=JSON.parse(await f.text());
+const items=Array.isArray(data)?data:Array.isArray(data.saved)?data.saved:Array.isArray(data.reactions)?data.reactions:[];
+const{ok,dup,bad}=importItems(items);
+if(Array.isArray(data.wiki)&&data.wiki.length&&!localStorage.getItem(WIKI))try{localStorage.setItem(WIKI,JSON.stringify(data.wiki))}catch(err){}
+if(data.prefs&&typeof data.prefs=='object'){try{localStorage.setItem(PREFS,JSON.stringify(data.prefs));Object.assign(prefs,data.prefs);syncPrefs()}catch(err){}}
+$('em').textContent=`Imported ${ok} reaction(s). ${dup?dup+' duplicate(s) skipped. ':''}${bad?bad+' unreadable.':''}`.trim()
+}catch(err){$('em').textContent='Could not read that backup file.'}
+e.target.value=''};
+
+$('clrs').onclick=()=>{
+const n=R.length-BUILTIN;if(!n){$('em').textContent='No saved reactions to delete.';return}
+if(!confirm(`Delete all ${n} saved reaction(s)? Built-in reactions stay.`))return;
+R.splice(BUILTIN);writeLib([]);window.syncSaved?.();load(0);$('em').textContent=`Deleted ${n} saved reaction(s).`};
+
+// Gemini key
+const showKey=()=>$('km').textContent=localStorage.getItem('oregano.key')?'Key saved in this browser.':'Not connected.';
+$('ks').onclick=()=>{const k=$('key').value.trim();if(k){localStorage.setItem('oregano.key',k);$('key').value=''}showKey()};
+$('kf').onclick=()=>{localStorage.removeItem('oregano.key');showKey()};
+showKey();
+
+// Wikipedia index
+let names=[];
+const renderWiki=()=>{const q=$('wq').value.toLowerCase();const hit=names.filter(n=>n.toLowerCase().includes(q));
+$('wiki').replaceChildren(...hit.map(n=>{const b=document.createElement('button');b.textContent=n;b.style.fontSize='.92rem';
+b.onclick=()=>{if($('gen').disabled)return;setTab('ta');$('q').value=n;$('q').dispatchEvent(new Event('input'));$('gen').hidden=false;$('gen').click();$('stat').scrollIntoView({block:'center'})};return b}));
+if(names.length)$('wn').textContent=hit.length+' of '+names.length};
+$('wq').addEventListener('input',renderWiki);
+(async()=>{
+try{names=JSON.parse(localStorage.getItem(WIKI))||[]}catch(e){}
+if(!names.length)try{
+const j=await(await fetch('https://en.wikipedia.org/w/api.php?action=parse&page=List_of_organic_reactions&prop=links&format=json&formatversion=2&origin=*')).json();
+names=j.parse.links.filter(l=>l.ns==0&&l.exists).map(l=>l.title).sort();
+try{localStorage.setItem(WIKI,JSON.stringify(names))}catch(e){}
+}catch(e){$('wn').textContent='Offline — connect to load';return}
+renderWiki()})();
+
+})();
+</script>
